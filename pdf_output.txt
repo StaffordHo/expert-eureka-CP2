@@ -1,0 +1,964 @@
+﻿Total pages: 41
+
+=== PAGE 1 ===
+RSE4018 Capstone Project
+Final Report
+Project ID
+[To be inserted]
+Project Title
+A Generic C++ ONNX Inference Adapter with
+Optimization for CPU-Based Industrial Vision
+Controllers: Case Study on OMRON FH-L551
+Stafford Ho Sheng Xian
+2201218
+Robotics Systems Engineering Programme (RSE)
+Engineering Cluster
+
+=== PAGE 2 ===
+Singapore Institute of Technology
+AY2025/2026
+2
+
+=== PAGE 3 ===
+Declaration of Authorship
+I hereby confirm that:
+1. thisworkwasdonewhollyormainlywhileincandidaturefortheRoboticsSystems
+Engineering Degree programme at SIT;
+2. whereanypartofthiscapstoneprojecthasbeenpreviouslysubmittedforadegree
+or any other qualification at this University or any other institution, this has been
+clearly stated;
+3. Ihaveacknowledgedtheuseofallresourcesinthepreparationofthisreport,with
+useofgenerativeAItoolslimitedtoproofreadingsupportandreportingassistance
+as described in the Acknowledgements and Appendix B;
+4. the report does not contain Company proprietary or confidential information. Ap-
+proval for the use of Company-related context was sought where relevant;
+5. theworkwasconductedinaccordancewiththeResearchIntegrityPolicyandethics
+standards of SIT and that the research data are presented honestly and without
+prejudice;
+6. IhavereadandunderstoodtheUniversityΓÇÖsdefinitionofplagiarismasstatedinthe
+SIT Academic Policy Section 14: Academic Integrity.
+Plagiarism is the copying, using or passing off of anotherΓÇÖs work as oneΓÇÖs
+own work without giving credit to the author or originator, and also includes self-
+plagiarism. Forexample,reusing,whollyorpartially,oneΓÇÖspreviousworkinanother
+context without referencing its previous use.
+7. This Capstone Final Report has been checked by Turnitin and is attached with the
+submission in xSiTe.
+Signature of Student Date
+ii
+
+=== PAGE 4 ===
+Abstract
+Deployingmoderndeeplearningmodelsonlegacyindustrialcontrolhardwareisdifficult
+because such systems are constrained by limited compute, locked operating systems,
+and absent instruction-set extensions. This capstone investigates whether artificial
+intelligence inference can be executed on the OMRON FH-L551 vision controller, an
+embedded platform powered by an Intel Atom E3827 processor without Advanced
+VectorExtensions(AVX).Toaddressthischallenge,theprojectproposesagenericC++
+adapter built on ONNX Runtime that bypasses proprietary software ecosystems and
+avoids hardware replacement.
+To approach practical industrial cycle-time requirements, three software optimizations
+were implemented: a zero-copy memory binding path using IoBinding, fused single-
+passpreprocessing,andhoistedtensorallocationtoreducerepeatedbufferoverheadand
+latencyjitter. TheadapterΓÇÖsgeneralitywasevaluatedusingtwoarchitecturallydifferent
+workloads: YOLOX-S for single-stage object detection [3], [5] and PP-OCR for a
+dynamic-shape, two-stage text recognition pipeline [4], [6]. For reporting consistency,
+latency was defined as the average inference time obtained across the full evaluation
+datasets used by the benchmarking harness, namely COCO val2017 for YOLOX-S and
+ICDAR2015scene-textdataforPP-OCR.Onthetargethardware,theoptimizedsystem
+achieved measured mean latencies of 8116.32 ms for YOLOX-S and 12925.1 ms for
+PP-OCR, improving substantially over baseline timings of 15742.6 ms and 18943.9 ms
+respectively.
+The work demonstrates that modern ONNX-based AI inference is feasible on Bay
+Trail-era industrial hardware through careful software engineering alone. In addition
+to generic model loading and performance optimisation, the project added practical
+value through speed-to-deployment and reliability features: a self-contained Windows
+executablesuitableforrapidcontrollerdeployment,controller-sideCSVbenchmarking,
+a watchdog thread, and an exponentially weighted moving average deadline supervisor
+derivedfromclassicEWMAprocess-controllogic[1]. Together,thesefeaturesprovide
+a reproducible methodology for extending the functional lifespan of legacy automated
+inspection platforms using open-standard AI inference while improving operational
+observability and deployment confidence.
+iii
+
+=== PAGE 5 ===
+Acknowledgements
+TheauthorgratefullyacknowledgesDr. IanThngLi-Jinforhissupervisionandguidance
+throughoutthiscapstoneproject. AppreciationisalsoextendedtotheOMRONControl
+& Robotics Solutions team for providing the industry context that motivated this work,
+particularly the engineering problem that inspired the feasibility study on the FH-L551
+vision controller.
+The author would also like to thank the Singapore Institute of Technology for
+the academic framework and resources that supported this project.
+GenerativeAItoolswereusedonlyinalimitedsupportingroleforproofreading,
+grammar refinement, and report presentation. All technical content, engineering deci-
+sions,systemdesign,codedevelopment,experimentation,andanalysiswerecarriedout
+independently by the author.
+iv
+
+=== PAGE 6 ===
+Table of Contents
+Declaration of Authorship. . . . . . . . . . . . . . . . . . . . . . . . . . . . . ii
+Abstract. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . iii
+Acknowledgements. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . iv
+List of Abbreviations. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . x
+Chapter 1. Introduction. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1
+1.1 Background . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1
+1.2 Motivations and Objectives . . . . . . . . . . . . . . . . . . . . . . 2
+1.3 Project Evolution from Proposal to Final Scope . . . . . . . . . . . 3
+1.4 Scope . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+Chapter 2. Literature Review. . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+2.1 ONNX as a Cross-Platform Deployment Standard . . . . . . . . . . 5
+2.2 ONNX Runtime and the Need for Low-Level Inference Control . . . 6
+2.3 Model Workloads Used to Validate Adapter Generality . . . . . . . 8
+2.4 Dataset Definition and Timing Basis . . . . . . . . . . . . . . . . . 9
+2.5 Industrial Dataflow and Value-Added Deployment Features . . . . . 9
+2.6 Architectural Relevance of the Netron Graph Visualisations . . . . . 10
+2.7 Code-Level Interpretation of the Benchmark Delta . . . . . . . . . . 14
+2.8 Benchmark Evidence from the OMRON FH-L551 . . . . . . . . . . 15
+2.9 Validation of Genericity . . . . . . . . . . . . . . . . . . . . . . . . 16
+2.10 Rejected or De-prioritised Solution Paths . . . . . . . . . . . . . . . 17
+2.11 Discussion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+Chapter 3. Reflections on Planning. . . . . . . . . . . . . . . . . . . . . . . 19
+3.1 Evolution of the Project . . . . . . . . . . . . . . . . . . . . . . . . 19
+3.2 Key Lessons Learned . . . . . . . . . . . . . . . . . . . . . . . . . 20
+3.3 Sustainability Perspective . . . . . . . . . . . . . . . . . . . . . . . 21
+Chapter 4. Conclusions and Recommendations. . . . . . . . . . . . . . . . . 22
+4.1 Conclusions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+4.2 Recommendations for Future Work . . . . . . . . . . . . . . . . . . 23
+References. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+Chapter A. Supplementary Notes on Code Evidence. . . . . . . . . . . . . . 25
+v
+
+=== PAGE 7 ===
+Chapter B. Additional Netron Graph Crops. . . . . . . . . . . . . . . . . . . 26
+Chapter C. GenAI Usage Checklist and Feedback. . . . . . . . . . . . . . . 30
+C.1 GenAI Usage Checklist . . . . . . . . . . . . . . . . . . . . . . . . 30
+C.2 GenAI Usage Feedback . . . . . . . . . . . . . . . . . . . . . . . . 30
+vi
+
+=== PAGE 8 ===
+List of Figures
+1.1 PublishedOMRONFH-L551specificationpage,showingtheIntelAtom
+processor family, Windows 10 IoT Enterprise 2019 LTSC 64-bit oper-
+ating system, 32 GB RAM, and industrial communication interfaces.
+Source: OMRON product page [7]. . . . . . . . . . . . . . . . . . . . . 2
+1.2 OMRON model input and output specification used as an interface ref-
+erence during adapter design. The figure was used to keep the imple-
+mentation aligned with expected industrial layout, precision, and batch
+conventions rather than treating the controller as an unconstrained aca-
+demic target. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2.1 Controller-sidedataflowhighlightingthecombinedcontributionofgeneric
+ONNX inference, software-path optimisation, and deployment/reliabil-
+ityfeatures. Thisfigurereflectsthefinalsystemdesignmoreaccurately
+than a model-only view because it shows the additional value-added
+features implemented around inference itself. . . . . . . . . . . . . . . 10
+2.2 YOLOX-S Netron crops showing the entry/stem region and the final
+detectionheads. Thesetwoviewsaresufficientinthemaintextbecause
+they support the discussion of fixed-shape input handling and dense
+output decoding. The additional fusion crop is retained in Appendix B. . 11
+2.3 PP-OCR detection Netron crops showing the entry/encoder region and
+the final output-map head. These are the two most relevant views for
+the main discussion because they show that the detector begins as a
+convolutionalencoderbutterminatesinanintermediatetext-regionmap
+rather than recognised text. The fusion crop is retained in Appendix B. . 12
+2.4 PP-OCRrecognitionNetroncropsshowingtheentry/encoderregionand
+the final output-logit region. These two views are retained in the main
+textbecausetheyaretheclearestanchorsfordiscussingdynamic-width
+input handling and software-side decoding. The sequence-transition
+crop is retained in Appendix B. . . . . . . . . . . . . . . . . . . . . . . 13
+vii
+
+=== PAGE 9 ===
+2.5 Original FH-L551 benchmark evidence from the baseline implementa-
+tion. TheYOLOX-SandPP-OCRcommand-linecapturescorrespondto
+the pre-optimisation measurement state and support the reported base-
+line means of 15742.6 ms and 18943.9 ms respectively. . . . . . . . . . 15
+2.6 Optimised FH-L551 benchmark evidence from the revised implemen-
+tation. The YOLOX-S and PP-OCR captures show controller-side exe-
+cution with watchdog and deadline supervision active and support the
+final dataset-level means used in this report: 8116.32 ms for YOLOX-S
+and 12925.1 ms for PP-OCR. . . . . . . . . . . . . . . . . . . . . . . . 16
+3.1 CapstoneprojectGanttchartshowingthephasedprogressionfrompro-
+posal and benchmarking through controller porting, hardening, valida-
+tion, oral preparation, and final reporting. . . . . . . . . . . . . . . . . 20
+B.1 Additional YOLOX-S Netron crop showing a feature-fusion region re-
+tained in the appendix for completeness. . . . . . . . . . . . . . . . . . 27
+B.2 Additional PP-OCR detection Netron crop showing a feature-fusion re-
+gion retained in the appendix for completeness. . . . . . . . . . . . . . 28
+B.3 AdditionalPP-OCRrecognitionNetroncropshowingthetransitionfrom
+image-style features to sequence-style operations, retained in the ap-
+pendix for completeness. . . . . . . . . . . . . . . . . . . . . . . . . . 29
+viii
+
+=== PAGE 10 ===
+List of Tables
+ix
+
+=== PAGE 11 ===
+List of Abbreviations
+AI Artificial Intelligence
+AVX / AVX2 Advanced Vector Extensions / Version 2
+CHW Channel-Height-Width tensor layout
+COCO Common Objects in Context dataset
+CRNN Convolutional Recurrent Neural Network
+CTC Connectionist Temporal Classification
+DBNet Differentiable Binarization Network
+DNN Deep Neural Network
+EWMA Exponentially Weighted Moving Average
+GPU Graphics Processing Unit
+HWC Height-Width-Channel image layout
+ICDAR InternationalConferenceonDocumentAnalysisandRecognition
+IoBinding Input/Output Binding in ONNX Runtime
+ISA Instruction Set Architecture
+IWSP Integrated Work Study Programme
+LTSC Long-Term Servicing Channel
+NMS Non-Maximum Suppression
+ONNX Open Neural Network Exchange
+ORT ONNX Runtime
+PP-OCR PaddlePaddle Optical Character Recognition
+RDP Remote Desktop Protocol
+SIT Singapore Institute of Technology
+SSE Streaming SIMD Extensions
+TDP Thermal Design Power
+WES Windows 10 IoT Enterprise
+YOLOX You Only Look Once X
+x
+
+=== PAGE 12 ===
+Chapter 1.
+Introduction
+1.1. Background
+Modernmanufacturingreliesonautomatedvisualinspectionsystemstomaintainquality
+atproductionspeed. Taskssuchassurfacedefectdetection,barcodereading,andoptical
+character recognition are routinely performed by industrial vision controllers deployed
+on factory floors. OMRONΓÇÖs FH-L551 is one such controller used for inspection, OCR
+reading, and object detection [7].
+Inrecentyears,deeplearningmodelshavedemonstratedsuperioraccuracyover
+traditionalrule-basedvisionapproachesformanyinspectiontasks. However,deploying
+such models on legacy industrial hardware presents a very different challenge from
+deploying AI on cloud servers, workstations, or modern edge devices. The FH-L551
+is powered by an Intel Atom E3827 processor [8] and runs Windows 10 IoT Enterprise
+2019 LTSC in a constrained, locked-down environment. It has no discrete GPU, no
+Python runtime, and no AVX or AVX2 instruction support. These limitations make
+many modern inference toolchains unusable out of the box.
+Atthesametime,replacinginstalledhardwaresolelytogainAIfunctionalityis
+costlyandcontributestoelectronicwaste. Thiscreatedapracticalengineeringquestion:
+couldtheexistingFH-L551bemadetorunmodernAIinferencethroughopenstandards,
+without relying on vendor-specific tooling or hardware replacement?
+Figure1.1summarisesthepublishedFH-L551specificationpagefromOMRON,
+including the Windows 10 IoT Enterprise 2019 LTSC operating system, Intel Atom
+processorfamily,32GBnon-ECCmemory,andsupportedfactory-floorcommunication
+ports [7]. These published specifications are important because they reinforce that the
+controller is an industrial endpoint designed for local machine-vision tasks rather than
+for installing a general-purpose machine-learning stack. In practical terms, the device
+is expected to execute at the edge using the software and interfaces already present on
+the controller, not by depending on an always-available wireless or cloud environment.
+1
+
+=== PAGE 13 ===
+Figure 1.1: Published OMRON FH-L551 specification page, showing the Intel Atom
+processorfamily,Windows10IoTEnterprise2019LTSC64-bitoperatingsystem,32GB
+RAM, and industrial communication interfaces. Source: OMRON product page [7].
+1.2. Motivations and Objectives
+This project originated during the authorΓÇÖs IWSP attachment at OMRON, when an
+engineer raised the question of whether the FH-L551 could run AI inference through
+independent, open-standard means. At the time, this was considered infeasible.
+The project was therefore organised around two main goals. First, it aimed to
+establish feasibility by building a generic C++ adapter capable of loading and running
+ONNX models [9] on the FH-L551 using ONNX Runtime [2]. Second, it aimed to
+improve performance through software-only optimisations tailored to the controllerΓÇÖs
+CPU and operating-system constraints.
+Akeyconceptualboundaryofthecapstoneisthatthechosenmodelsanddatasets
+were not the main object of optimisation. They were deliberately selected as validation
+workloads for testing the adapterΓÇÖsgenericity. The first engineering problem was more
+fundamental: determine whether any external machine-learning model could be made
+to execute on this legacy CPU-based vision controller at all, using only controller-
+local resources. Because the FH-L551 is deployed as an industrial endpoint without a
+practicalproject-readywirelessorcloudinferenceworkflow,thethesisfocusesonlocal
+edge inference on the controller itself rather than network-offloaded AI.
+In doing so, the project required the development of advanced domain-specific
+engineering knowledge spanning industrial vision deployment, ONNX Runtime in-
+tegration, CPU instruction-set constraints, memory-aware C++ implementation, and
+controller-side systems integration rather than model training alone.
+The primary objectives of this report are as follows:
+1. demonstrate that ONNX inference is feasible on the FH-L551 without relying on
+2
+
+=== PAGE 14 ===
+proprietary OMRON AI tooling;
+2. validate the adapterΓÇÖs generality using two architecturally different workloads,
+namely YOLOX-S and PP-OCR;
+3. implement software optimisations that reduce inference latency toward practical
+industrial cycle-time expectations; and
+4. introduceruntimesafetymechanismsthatimprovedeploymentreadinessforlong-
+running factory use.
+1.3. Project Evolution from Proposal to Final
+Scope
+Theprojectevolvedfromabroadoptimisationstudyintoafocusedsystems-engineering
+effortcentredonpracticaldeployment. Theproposalinitiallyconsideredawiderdesign
+space, including multiple policy-level levers, strict determinism targets inspired by
+30 FPS manufacturing assumptions, and a generic optimisation playbook transferable
+across tasks. By the interim stage, the engineering problem had become more sharply
+defined. Direct hardware probing, early controller-side trials, and baseline profiling
+showedthattheimmediatebottleneckwasnottheabsenceofnovelmodelideasbutthe
+difficultyofexecutingunsupportedONNXworkloadscrediblyontheFH-L551underits
+actual deployment constraints. The final scope therefore prioritised two goals: first, to
+establish ONNX inference feasibility on the controller; and second, to recover as much
+performance as possible through software-path redesign on the real target platform.
+This evolution reflects the engineering journey rather than an after-the-fact nar-
+rative. The proposal served as the search space, the interim report identified the true
+systembottlenecks,andthefinalworkdocumentstheboundedsolutionthatwasactually
+built,validated,anddefended. Theprogressiondemonstratesindependentinvestigation,
+critical reassessment of initial assumptions, and disciplined scope control rather than
+simple persistence with an outdated plan.
+1.4. Scope
+Thisprojectfocusesoninferencedeploymentandoptimisationratherthanmodeldevel-
+opment. Model training is outside scope; all models used in this work were pre-trained
+elsewhere and adopted to evaluate the adapterΓÇÖs generic inference capability. Hardware
+3
+
+=== PAGE 15 ===
+modification is likewise out of scope, and no external accelerator cards or physical
+changes were introduced to the controller.
+The work does not claim hard real-time guarantees. Since Windows 10 IoT
+Enterprise is not a real-time operating system, the reported timing behaviour is best
+interpreted as best-effort industrial cycle time rather than deterministic deadline satis-
+faction.
+Figure1.2: OMRONmodelinputandoutputspecificationusedasaninterfacereference
+during adapter design. The figure was used to keep the implementation aligned with
+expected industrial layout, precision, and batch conventions rather than treating the
+controller as an unconstrained academic target.
+Figure 1.2 was particularly relevant during the transition from proposal to final
+implementation. It justified preserving batch size≡¥æü=1, respecting industrial image-
+tensor layout assumptions, and privileging predictable FP32 controller-side execution
+over more speculative optimisation directions. In the final report, this figure therefore
+functionsnotmerelyasbackgroundhardwarereferencebutasevidencethattheadapter
+was engineered against real interface expectations from the host platform.
+4
+
+=== PAGE 16 ===
+Chapter 2.
+Literature Review
+2.1. ONNX as a Cross-Platform Deployment
+Standard
+ONNX was introduced to address a persistent interoperability problem in machine
+learning deployment: models are often trained in one software framework but need to
+be executed in another runtime or on a different hardware target [9]. In principle, this
+separationallowsmodeldevelopmentandmodeldeploymenttoproceedindependently.
+For the present work, this property was not merely convenient; it was foundational.
+The project required a deployment pathway that did not depend on the native training
+framework, proprietary vendor software, or a full redevelopment of the model for the
+target controller.
+In industrial practice, this distinction matters because legacy vision controllers
+are typically deployed as part of closed and validated software ecosystems. They are
+reliable within their intended use cases, but they are not usually designed for arbitrary
+integration of modern custom neural networks. ONNX provided an open intermediate
+representation [9] that made it possible to treat the FH-L551 not only as a propri-
+etaryinspectiondevice,butasaconstrainedWindows-basedcomputetargetcapableof
+executing standard tensor operations if a suitable runtime layer could be established.
+MostpublisheddiscussionofONNXfocusesonportabilityacrosscloudsystems,
+workstations,mobiledevices,ormodernedgeAIplatforms. Comparativelylittleatten-
+tion is paid to legacy industrial controllers with older processors, constrained instruc-
+tion sets, locked operating systems, and deployment restrictions. This project therefore
+extends the practical relevance of ONNX [9] into a deployment domain that is under-
+represented in the literature: software-only inference enablement on already-installed
+industrial control hardware. More broadly, survey literature on machine learning at
+the network edge likewise emphasises that deployment constraints arise from the joint
+interaction of hardware capability, software stack, and locality of execution rather than
+from model architecture alone [14].
+5
+
+=== PAGE 17 ===
+2.2. ONNX Runtime and the Need for Low-
+Level Inference Control
+ONNX Runtime is widely adopted because it provides a performant execution en-
+gine, graph optimisation passes, and support for multiple hardware-specific execution
+providers [2]. In most literature, it is presented as a means of accelerating inference
+on modern CPUs or GPUs. In this project, however, its value was more fundamental:
+it was one of the few mature runtimes that could plausibly be adapted to run on the
+FH-L551 at all.
+A key lesson from the broader deployment literature is that runtime selection
+is not neutral. Different runtimes embed different assumptions about available hard-
+ware features, supported operating systems, and software dependencies. Some assume
+the presence of GPUs or Linux-centred toolchains; others assume newer CPU vector
+instructionsets. ONNXRuntimewassuitableforthisprojectbecauseitofferedaCPU-
+only execution path, a C++ interface appropriate for self-contained deployment, and a
+low-level memory binding API through IoBinding [2]. These properties aligned with
+the actual constraints of the FH-L551 more closely than the assumptions embedded in
+many contemporary inference frameworks. This interpretation is also consistent with
+recent work on efficient inference for integrated edge devices, which argues that run-
+timebehaviourandhardware-awareschedulingcanmateriallyshapeinferenceefficiency
+beyond the nominal model graph itself [12].
+The literature also indicates that inference speed is influenced not only by the
+neural network graph itself, but also by the runtime overhead associated with tensor
+creation, data transfer, and repeated memory management [12], [13]. This point be-
+came especially important in the present work. On a constrained Bay Trail processor,
+the surrounding software pipeline contributes materially to end-to-end latency. As a
+result, this project treated ONNX Runtime not as a black-box model launcher, but as
+a controllable execution substrate whose surrounding memory and dataflow behaviour
+needed to be engineered explicitly.
+Thisframingwasimportantmethodologicallybecauseitlinkedtheimplementa-
+tion directly to research-based engineering practice: the adapter design did not emerge
+from trial and error alone, but from interpreting the literature on runtime overhead,
+memory movement, and deployment constraints in light of the specific industrial plat-
+formunderstudy. Atapracticalimplementationlevel,LeiMaoΓÇÖsONNXRuntimeC++
+walkthrough also provides a useful reference point for the conventional preprocessing
+andbuffer-managementpatternusedbymanybaselineC++inferenceexamples,namely
+multi-step OpenCV preprocessing followed bystd::vector-backed tensor creation
+before session execution [13].
+6
+
+=== PAGE 18 ===
+Why ONNX models and ONNX Runtime were used.The choice of ONNX and
+ONNXRuntimewasdrivenbydeploymentconstraintsratherthanbyfamiliarityalone.
+ONNXprovidesanopen,framework-agnosticmodelrepresentationintendedtosupport
+interoperabilityacrosstools,runtimes,andhardwaretargets[9],[15]. ONNXRuntime,
+in turn, is explicitly positioned as a cross-platform machine-learning model accelerator
+with C++ APIs and hardware-specific execution-provider support [2], [15]. For this
+capstone,thosetwopropertiesmatteredmorethanrawpopularity. Thecontrollerneeded
+aportableinferenceformatandaruntimethatcouldbeembeddedintoaself-contained
+Windows executable without assuming the presence of a full Python stack.
+A conventional Python-based machine-learning deployment would have been a
+poor fit for the FH-L551. The controller did not provide a ready-made Python envi-
+ronment, and recreating a reliable Python plus dependency stack on a locked industrial
+operating system would have enlarged the software surface area substantially. Even
+whenPythonisconvenientduringworkstation-sideexperimentation,itisalesssuitable
+choicewhenthegoalisacontroller-friendlybinarywithtightlycontrolleddependencies
+and predictable startup behaviour. By contrast, ONNX RuntimeΓÇÖs C++ interface made
+it possible to build a compiled application that packaged the runtime, model files, and
+support assets into a single deployment folder. This architectural fit is more relevant to
+the present project than Python-side ease of use.
+ThechoiceofONNXalsoreinforcedthethesisclaimthatthemodelswereused
+primarilyasgenericitytests. BecausethesameONNX-basedexecutioncorecouldload
+YOLOX-SandPP-OCRwithoutchangingtheadaptercore,theprojectcouldtestwhether
+the FH-L551 could host materially different machine-learning workloads through the
+sameruntimepathway. Inthatsense,themodelsfunctionedasrepresentativevalidation
+cases for the adapter rather than as bespoke models engineered specifically for the
+controller.
+Why quantisation was not the primary optimisation lever.Quantisation is an estab-
+lishedmodel-optimisationtechniqueinwhichhigher-precisionfloating-pointparameters
+and activations are mapped into lower-precision representations, typically 8-bit integer
+form, to reduce memory footprint and potentially accelerate execution [16]. ONNX
+Runtime also provides official support for ONNX-model quantisation workflows [16].
+However, quantisation was not the main optimisation focus of this capstone for two
+reasons.
+First, the thesis contribution targeted theinference engine pathwayrather than
+the model weights themselves. The main bottlenecks identified on the FH-L551 were
+repeatedmemorymovement,preprocessingoverhead,buffermanagement,andruntime
+bindingbehaviour. Thosearesoftware-pathconcernssurroundingmodelexecution,not
+merely model-compression concerns. Second, the practical benefit of quantisation is
+hardware dependent. Quantised execution can be advantageous on the right platforms,
+7
+
+=== PAGE 19 ===
+but its realised speedup depends on the instruction support and kernels available on
+the target system [12], [16]. Since this project had already established that the FH-
+L551 lacked AVX and AVX2 support, it was more defensible to first optimise the
+controllable runtime path using ONNX Runtime itself than to recast the thesis as a
+model-compression study.
+This distinction is important for the final report. The capstone did not ignore
+model optimisation because it was unaware of quantisation; rather, it deliberately pri-
+oritised runtime and dataflow optimisation because the first engineering hurdle was
+to execute unsupported ONNX inference reliably on the controller at all. Within that
+framing, optimisations such as IoBinding, fused preprocessing, and hoisted allocation
+were more central to the actual thesis contribution than parameter compression.
+2.3. ModelWorkloadsUsedtoValidateAdapter
+Generality
+Two different model families were selected to test the adapter under meaningfully
+different inference conditions. The first was YOLOX-S, a modern single-stage object
+detector with a fixed input resolution and a structured output tensor [3], [5]. This made
+it suitable for evaluating conventional fixed-shape inference, preprocessing cost, and
+post-processing overhead. Because YOLOX-S performs a single forward pass with a
+predictableinputshape,itservedasanappropriatebaselineworkloadforstudyinghow
+much latency could be recovered through software-path optimisation alone.
+ThesecondwasPP-OCR[4],[6],whichintroducessubstantiallymorecomplex-
+ity. The OCR pipeline combines a text detection model with a recognition model and
+requires the application to crop, rectify, and forward multiple text regions sequentially.
+ItsdetectorstageiscloselyassociatedwithDifferentiableBinarization-styletext-region
+extraction [10], while the practical deployment flow used in this project followed the
+published PP-OCR and OnnxOCR formulations [4], [6]. Unlike YOLOX-S, this intro-
+ducesdynamic-shapebehaviourandorchestrationacrossmorethanoneONNXmodel.
+The recognition stage is particularly significant because its input width varies with the
+aspect ratio of each cropped region. From a systems perspective, PP-OCR therefore
+tests whether the adapter can support not only fixed-shape inference, but also multi-
+stage execution, per-region tensor reshaping, and repeated sequential invocation under
+constrained memory and compute conditions.
+Theuseofthesetwoworkloadswasmethodologicallydeliberate. Iftheadapter
+hadonlybeendemonstratedonasinglefixed-shapedetector,itsgeneralitycouldreason-
+ablybequestioned. BysupportingbothYOLOX-SandPP-OCR,theprojectshowsthat
+8
+
+=== PAGE 20 ===
+thecontributionisnotmerelyahard-codeddemonstrationforonemodel,butabroader
+inference-enablement framework for ONNX workloads with different computational
+characteristics.
+2.4. Dataset Definition and Timing Basis
+The models used in this study were not trained within the capstone itself; rather, they
+were adopted as pre-trained ONNX workloads to evaluate controller-side deployment.
+YOLOX-S is a detector originally trained on the COCO dataset [3], [5], [18], while the
+PP-OCR pipeline follows the public PP-OCR / OnnxOCR formulation [4], [6], whose
+detector and recogniser are derived from scene-text training regimes associated with
+ICDAR-styleandsynthetictextcorpora[19]. Becausethecapstonefocusesoninference
+deployment rather than model training, the report distinguishes between the modelsΓÇÖ
+public training provenance and the datasets used for controller-side benchmarking.
+Forbenchmarkreporting,YOLOX-Sinferencespeedwasdefinedastheaverage
+latency obtained over the full COCO val2017 evaluation set, comprising 5000 im-
+ages [18]. The PP-OCR timing was defined as the average end-to-end latency obtained
+over the full ICDAR 2015 scene-text evaluation set, comprising 500 images processed
+through the detector-plus-recogniser pipeline [19]. In other words, the latency values
+quoted in this report are intended as dataset-level means rather than one-off single-
+imagetimings. Thecontrollerscreenshotsincludedlaterinthereportserveasgraphical
+evidence of actual FH-L551 execution and runtime behaviour, while the reported sum-
+maryvaluesreflecttheaveragemeasuredinferencespeedoverthecompletebenchmark
+datasets.
+Using dataset-wide averages ensures that the reported YOLOX-S and PP-OCR
+timings are interpreted as workload-level performance indicators rather than isolated
+demonstrations on favourable samples. It also supports fair comparison between the
+baselineandoptimisedimplementationsbecausethesameaveragingbasiswasusedfor
+both the original and improved controller measurements.
+2.5. Industrial Dataflow and Value-Added De-
+ployment Features
+ThecapstonecontributionshouldnotbereducedtoΓÇ£genericadapterplusoptimisationΓÇ¥
+alone. A major part of the value-add was that the system was engineered to shorten the
+path from workstation-side experimentation to controller-side deployment while also
+9
+
+=== PAGE 21 ===
+improving reliability once deployed. The resulting implementation therefore combined
+agenericONNXloadingcorewithacontroller-orienteddeploymentwrapper,controller-
+side observability, and runtime supervision.
+Image
+inputFused
+preprocessZero-copy
+IoBindingONNX Runtime
+inferenceDecode/output
+CSV benchmark
+loggerWatchdog + EWMA
+deadline supervisor
+Figure 2.1: Controller-side dataflow highlighting the combined contribution of generic
+ONNXinference,software-pathoptimisation,anddeployment/reliabilityfeatures. This
+figure reflects the final system design more accurately than a model-only view because
+it shows the additional value-added features implemented around inference itself.
+Figure 2.1 reflects an important part of the engineering journey. The baseline
+problemwasnotonlythatinferencewasslow,butalsothatdeploymenttotheFH-L551
+wasfragileandcontroller-sidebehaviourwasdifficulttoobserve. Thefinalimplementa-
+tionthereforeimprovedspeed to deploymentbypackagingtheadapterasaself-contained
+Windows executable with co-located dependencies, and improvedreliabilityby adding
+watchdogmonitoring,anEWMA-baseddeadlinesupervisor,andbuilt-inCSVlogging.
+These elements are relevant to the learning outcomes because they show that the work
+addressed the industrial problem as a systems-engineering task rather than as model
+execution alone.
+2.6. ArchitecturalRelevanceoftheNetronGraph
+Visualisations
+The cropped Netron visualisations focus on the architectural regions discussed in the
+report and are more informative than the full exported graphs. The full Netron images
+are excessively tall, difficult to read on the page, and add little interpretive value. By
+contrast, the cropped figures provide clearer entry points for discussing input structure,
+feature fusion, output formation, and the system-level reasons why the OCR pipeline
+was harder to deploy and optimise than YOLOX-S.
+Figures2.2ΓÇô2.4supportthreeobservationsthataredirectlyrelevanttotheengi-
+neeringresults. First,YOLOX-Sisstructurallyasingle-stagefixed-shapedetector,which
+alignswiththeimplementationexperiencethatitwasthecleanerbenchmarkforisolating
+software-path optimisations such as fused preprocessing, reduced memory movement,
+10
+
+=== PAGE 22 ===
+Figure2.2: YOLOX-SNetroncropsshowingtheentry/stemregionandthefinaldetection
+heads. Thesetwoviewsaresufficientinthemaintextbecausetheysupportthediscussion
+offixed-shapeinputhandlinganddenseoutputdecoding. Theadditionalfusioncropis
+retained in Appendix B.
+11
+
+=== PAGE 23 ===
+Figure 2.3: PP-OCR detection Netron crops showing the entry/encoder region and the
+final output-map head. These are the two most relevant views for the main discussion
+becausetheyshowthatthedetectorbeginsasaconvolutionalencoderbutterminatesin
+anintermediatetext-regionmapratherthanrecognisedtext. Thefusioncropisretained
+in Appendix B.12
+
+=== PAGE 24 ===
+Figure 2.4: PP-OCR recognition Netron crops showing the entry/encoder region and
+thefinaloutput-logitregion. Thesetwoviewsareretainedinthemaintextbecausethey
+aretheclearestanchorsfordiscussingdynamic-widthinputhandlingandsoftware-side
+decoding. The sequence-transition crop is retained in Appendix B.13
+
+=== PAGE 25 ===
+and stable output decoding. Second, the PP-OCR detection graph already implies
+greater deployment complexity because its output is only an intermediate text-region
+map;theapplicationmuststillthreshold,contour,andrectifyregionsbeforerecognition
+begins. Third, the PP-OCR recognition graph reinforces why OCR remained system-
+level expensive even after optimisation: recognition is not a one-time image-level pass,
+butarepeatedper-cropprocesswhoseoutputsstillrequiresoftware-sidedecoding. The
+practicalcomplexityofOCRontheFH-L551thereforecamenotonlyfromgraphdepth,
+but from the detector-to-crop-to-recogniser workflow surrounding the graphs.
+The Netron graph visualisations in Figures 2.2ΓÇô2.4 are qualitatively consistent
+with this outcome and with the distinct model structures described in the YOLOX
+and PP-OCR literature [3], [4], [10]. YOLOX-S is represented by a single fixed-shape
+graph,whereastheOCRpipelineisdistributedacrossadetectorgraphandarecognition
+graphthatmustbeinvokedrepeatedlyaftergeometriccropextraction. Accordingly,the
+observed timing gap should not be interpreted as a failure of the adapter to generalise,
+butasevidencethatmulti-stageOCRintroducesmateriallyhighersystem-leveloverhead
+than a single-pass detector on the same hardware.
+The measured delta is also consistent with the source-code evolution docu-
+mented in Chapter 3 and the embedded code discussion. The baseline benchmarks
+camefromtheoriginalfileset(main.cpp,ONNXInference.h,ONNXInference.cpp),
+whereas the improved timings came from the optimised file set (main_opt.cpp,
+ONNXInference_opt.h,ONNXInference_opt.cpp). In other words, the reported
+improvementisnotbasedonanabstractclaimthatΓÇ£thecodewasoptimised;itistiedto
+explicit implementation changes described directly in the baseline and optimised code
+excerpts embedded in this report.
+2.7. Code-Level Interpretation of the Bench-
+mark Delta
+Fromastrictassessmentperspective,threecode-leveldifferencesarethemostdefensible
+explanation for the observed timing improvement. First, the baseline path always
+passed through the copy-basedinfer()routine, while the optimised detector path
+usedinferFixed()with explicit input and output binding. Second, the baseline
+preprocessing path performed multiple OpenCV operations and intermediate buffer
+constructions, whereas the optimised path fused those operations into a single write to
+the final CHW blob. Third, the optimised harness explicitly hoisted and reused major
+buffersratherthanconstructingtheireffectivestoragedemandrepeatedlyinsidethehot
+path.
+14
+
+=== PAGE 26 ===
+These differences are sufficient to explain why the optimised detector path im-
+proved more strongly than the OCR path. YOLOX-S benefited directly from all three
+changes. PP-OCR benefited from the improved detector path and fused preprocessing,
+but the recognition stage still uses the legacyinfer()interface after dynamic shape
+adjustment. TheresidualoverheadvisibleintheOCRtimingresultsisthereforeconsis-
+tent with the source code and strengthens, rather than weakens, the internal coherence
+of the report.
+2.8. Benchmark Evidence from the OMRON
+FH-L551
+Figures 2.5 and 2.6 provide controller-side graphical evidence that the workloads ran
+on the actual FH-L551 under both the original and optimised implementations. The
+summary values quoted in the text are the average latencies obtained across the full
+evaluation datasets, namely COCO val2017 for YOLOX-S and ICDAR 2015 for PP-
+OCR.Thescreenshotsdocumentrealexecutiononthetargetdevice,whilethereported
+numbers provide the dataset-level timing basis used for comparison.
+Figure 2.5: Original FH-L551 bench-
+mark evidence from the baseline imple-
+mentation. The YOLOX-S and PP-OCR
+command-line captures correspond to the
+pre-optimisation measurement state and
+support the reported baseline means of
+15742.6 ms and 18943.9 ms respectively.
+15
+
+=== PAGE 27 ===
+Figure 2.6: Optimised FH-L551 bench-
+mark evidence from the revised imple-
+mentation. The YOLOX-S and PP-OCR
+captures show controller-side execution
+with watchdog and deadline supervision
+active and support the final dataset-level
+meansusedinthisreport: 8116.32msfor
+YOLOX-S and 12925.1 ms for PP-OCR.
+Using that controller-side evidence basis, the benchmark delta can be stated
+precisely. YOLOX-S improved from 15742.6 ms to 8116.32 ms, a reduction of ap-
+proximately 48.4%. PP-OCR improved from 18943.9 ms to 12925.1 ms, a reduction
+of approximately 31.8%. These are the values that should be used throughout the final
+report because they come from the actual FH-L551 and supersede earlier extrapolated
+or estimated figures.
+Theoralpresentationalsoreportedslightlyloweroptimisedvaluesinferredfrom
+development-PCbenchmarkingratios,approximately7771msforYOLOX-Sand10920
+ms for PP-OCR when projected onto the controller baseline. Those development-PC
+numbers remain useful as supporting evidence that the software-path changes behaved
+consistentlyduringoff-devicebenchmarking,buttheyarenolongertheprimaryevidence
+forthethesis. Thecontroller-verifiedvalues,8116.32msand12925.1ms,aretherefore
+treated as authoritative, while the development-PC figures are referenced only as slight
+supporting improvements observed during intermediate benchmarking.
+2.9. Validation of Genericity
+The successful execution of both YOLOX-S and PP-OCR through the same adapter
+supports a bounded claim of genericity at the runtime level [3], [4], [6]. Within the
+scope of the workloads evaluated, the adapter handled both fixed-shape and dynamic-
+shape inference without requiring a separate inference engine for each architecture.
+ThisdoesnotproveuniversalcompatibilitywithallONNXmodels[9]. Itdoes,
+however, demonstrate that the proposed design is more than a single-model proof of
+16
+
+=== PAGE 28 ===
+concept and can support materially different inference patterns on the target platform.
+2.10. RejectedorDe-prioritisedSolutionPaths
+Several initially plausible directions were explored and then rejected or de-prioritised
+on technical grounds. The final architecture therefore emerged through elimination as
+much as through successful implementation.
+First, GPU-oriented inference paths such as CUDA or TensorRT were impos-
+sible because the FH-L551 has no compatible accelerator hardware [7], [8]. Second,
+a conventional Python-plus-ONNX-Runtime route was judged unsuitable for deploy-
+ment because it would introduce a larger software dependency surface, slower startup
+behaviour, and less predictable controller-side operation. Third, IntelΓÇÖs OpenVINO
+execution-provider path was blocked by the absence of AVX2 support on the target
+CPU[8]. Fourth,thevendor-nativepathwaseffectivelyclosedbecausenodocumented
+OMRON mechanism existed for loading arbitrary external ONNX models through the
+controllerΓÇÖs proprietary software environment.
+Not every optimisation idea from the proposal remained a final deliverable.
+Proposal-stage concepts such as broader quantisation studies, classic linear-speed-floor
+surrogates, or more elaborate cascaded policies were not abandoned arbitrarily; they
+became secondary once the real first-order bottlenecks were identified: unsupported
+deployment, memory-path overhead, and dynamic-shape controller execution. The
+final system architecture thus reflects critical assessment of the evidence rather than
+attachment to the original plan.
+2.11. Discussion
+The central finding of this project is that ONNX inference on the FH-L551 is feasible
+despite the platformΓÇÖs age and architectural limitations. This is significant because the
+originalengineeringassumptionwasthatsuchdeploymentwouldbeimpracticalonthe
+controller without vendor-native support or hardware replacement. On the basis used
+in this report, namely average latency across the full benchmark datasets, YOLOX-S
+improved from 15742.6 ms to 8116.32 ms and PP-OCR improved from 18943.9 ms to
+12925.1 ms on the actual FH-L551.
+Asecondimportantfindingisthatend-to-endperformancedependednotonlyon
+the neural network architecture but also on software-path decisions surrounding infer-
+ence. Memory movement, repeated allocation, and preprocessing overhead accounted
+for a meaningful share of total latency. Addressing these factors produced substan-
+17
+
+=== PAGE 29 ===
+tial gains even in the absence of newer CPU instructions or proprietary acceleration
+frameworks.
+A third important finding concerns achievement beyond raw optimisation. The
+project delivered value not only by making inference faster, but by improvingspeed
+to deploymentandreliability. The final system was packaged as a controller-friendly
+WindowsexecutablethatcouldbedeployedrapidlyoverRemoteDesktopwithoutrecon-
+structing a heavyweight software environment. It also added controller-side reliability
+features, including a watchdog thread, EWMA-based deadline supervision, and CSV
+benchmark logging, so that runtime behaviour could be observed, diagnosed, and de-
+fended. In practical industrial terms, these are meaningful achievements because a
+deployable and observable solution is often more valuable than a faster but fragile
+prototype.
+The conclusions of this study should nevertheless be interpreted carefully.
+First, the OCR pipeline remains the more computationally demanding of the two vali-
+datedworkloads,anditsdetector-to-crop-to-recogniserstructurecontinuestodominate
+system-levellatency. Second,thisprojectfocusedondeploymentfeasibilityandtiming
+behaviour rather than independently re-establishing model accuracy metrics such as
+mAP or OCR character error rate. Third, the benchmarks were obtained on a single
+controller configuration, and long-duration thermal characterisation was outside scope.
+The work therefore supports a strong feasibility claim, but not yet a claim of universal
+production readiness across all operating conditions.
+18
+
+=== PAGE 30 ===
+Chapter 3.
+Reflections on Planning
+3.1. Evolution of the Project
+The project evolved significantly from its original framing. Early ideas included a
+broader exploration of acceleration and quantisation strategies, but empirical investi-
+gation of the target hardware quickly showed that several conventional optimisation
+paths were unsuitable. In particular, the absence of AVX2 invalidated assumptions
+aboutOpenVINOsupportandreducedtheusefulnessofcertainquantisationstrategies.
+Similarly, stricter proposal-stage timing assumptions derived from higher-throughput
+manufacturing logic proved to be better understood as an initial scoping benchmark
+rather than as the final acceptance criterion for this Bay Trail-class controller.
+Asaresult,theprojectshiftedfromabroadoptimisationsurveytoamorefocused
+systems-engineering exercise: prove feasibility first, then extract as much performance
+as possible through software design on the actual device constraints. This shift can be
+read directly across the project documents. The proposal defined a wide search space;
+theinterimreportisolatedtheAVXandmemory-managementbottlenecksandidentified
+the V1-to-V2 gap around output copying; the oral assessment distilled the work into
+four compounding constraints, rejected solution paths, and the specific implementation
+changes that produced the measured gains. The final report therefore does not erase
+earlier project states; rather, it integrates them into a coherent account of how the
+engineering problem was progressively clarified.
+19
+
+=== PAGE 31 ===
+Figure3.1: CapstoneprojectGanttchartshowingthephasedprogressionfromproposal
+and benchmarking through controller porting, hardening, validation, oral preparation,
+and final reporting.
+Figure 3.1 represents more than a scheduling graphic. It shows that the work
+was intentionally front-loaded around scaffolding and benchmark design, followed by
+a freeze point and then a validation-heavy second half. That pattern is consistent with
+asystems-engineeringapproachinwhichunstableinfrastructureisstabilisedfirst,after
+whichthefocusmovestohardening,evidencegeneration,andreporting. Thisisalsowhy
+some proposal ideas appear primarily as rejected, deferred, or future-work pathways:
+the management logic of the project favoured verified controller-side milestones over
+speculative breadth.
+Thistransitionalsoreflectshowtheprojectwasmanaged. Theworkwasplanned
+andexecutedlargelyindependently,withsupervisionusedprimarilyfordirection-setting
+ratherthanday-to-daytechnicaldecisions. Inpractice,thisrequiredtheauthortodefine
+experiments, manage the baseline-versus-optimised comparison, maintain traceability
+between code revisions and benchmark outcomes, and document risks and limitations
+in a manner consistent with professional engineering standards.
+3.2. Key Lessons Learned
+Severalpracticallessonsemergedfromthiswork. Theselessonswerenotonlytechnical;
+they also shaped how the work was documented and bounded ethically, particularly in
+relationtoavoidingclaimsofuniversalproductionreadinessthatwerenotyetsupported
+by the evidence.
+1. Hardwareverificationshouldbedoneearly. Ashortverificationsteponinstruction-
+20
+
+=== PAGE 32 ===
+setsupportsavedsignificanttimethatmightotherwisehavebeenwastedonincom-
+patible optimisation paths.
+2. Deployment constraints can dominate algorithmic preferences. In a locked indus-
+trialenvironment,atheoreticallyelegantsolutionisnotusefulifitcannotactually
+be deployed.
+3. Measurementmustguideoptimisation. Thebaselineresultsprovidedacleartarget
+and prevented optimisation effort from being driven by guesswork.
+4. A compiled, self-contained toolchain is often the most robust option for legacy
+industrial systems.
+3.3. Sustainability Perspective
+This work also carries a sustainability implication in the sense captured by triple-
+bottom-line thinking, where environmental, economic, and social dimensions must be
+considered together [11]. Extending the useful life of installed industrial hardware
+through software reduces pressure for premature hardware replacement. In this sense,
+theprojectalignswithapracticalengineeringinterpretationofsustainabilitybyreducing
+unnecessary electronic waste while preserving value from existing infrastructure.
+Thesustainabilityrelevanceisnotonlyenvironmental. Economically,asoftware-
+only upgrade pathway is more viable for organisations that already operate FH-L551
+units [7] and wish to defer capital replacement. Socially and professionally, the project
+emphasised transparent logging, bounded claims, and safe reporting of runtime limita-
+tionssothatdeploymentdecisionsremainaccountabletoengineersandoperatorsrather
+than overstated by performance claims alone. Taken together, these factors align the
+implementation with an environmentally responsible, economically viable, and profes-
+sionally responsible interpretation of sustainable engineering practice. In terms of the
+capstone learning outcomes, this section matters because it demonstrates that the final
+engineering recommendation is not only technically functional but also situated within
+abroaderjudgementaboutlifecycleextension,operatoraccountability,andresponsible
+use of industrial infrastructure.
+21
+
+=== PAGE 33 ===
+Chapter 4.
+Conclusions and Recommendations
+4.1. Conclusions
+This capstone demonstrated that the OMRON FH-L551 [7] can execute ONNX-based
+AI inference through an independently developed C++ adapter without relying on pro-
+prietary vendor AI tooling or hardware replacement. Within the scope of the models
+and workloads tested, the work established feasibility, demonstrated bounded runtime
+generalityacrosstwomateriallydifferentmodelclasses,andshowedthatsoftware-only
+optimisation can materially improve inference latency on legacy industrial hardware.
+Using average inference time over the full benchmark datasets as the report-
+ing basis, the measured controller-side results showed that YOLOX-S improved from
+15742.6 ms to 8116.32 ms and PP-OCR improved from 18943.9 ms to 12925.1 ms on
+theactualFH-L551. AlthoughtheOCRpipelineremainedabovethedesired10000ms
+target, the results still show that the practical deployment boundary of the hardware is
+substantially more capable than originally assumed.
+Takentogether,theprojectcontributesareproducibledeploymentmethodology,
+an engineering case study in legacy industrial AI enablement, and a useful bench-
+mark point for ONNX inference on Bay Trail-class hardware [2], [9], [12], [14]. The
+main contribution is therefore not a new neural network architecture, but a defensible
+systems-engineering demonstration that meaningful modern inference can be enabled
+on a constrained and previously unsupported industrial platform.
+Importantly, the achievements extend beyond generic model loading and opti-
+misation alone. The work also improved speed to deployment through a self-contained
+controller-friendly executable and added reliability-oriented value through watchdog
+supervision, EWMA deadline control, and built-in CSV trace logging. These features
+strengthenthecapstoneΓÇÖsindustrialrelevancebecausetheyaddresstheoperationalques-
+tionofwhetherthesolutioncanbedeployed,monitored,andtrusted,notmerelywhether
+a model can be executed once.
+The report has accordingly been structured to support technical defence of that
+claimthroughexplicitscoping,code-linkedimplementationevidence,benchmarktrace-
+ability,anddiscussionoflimitationsratherthanthroughunboundedperformanceasser-
+22
+
+=== PAGE 34 ===
+tions. That structure is also consistent with the progression from proposal to interim to
+oral defence: the final document now preserves the relevant early hypotheses, records
+the key engineering pivots, and foregrounds the specific controller-side evidence that
+ultimately defined the capstone contribution.
+4.2. Recommendations for Future Work
+Future work should prioritise broader validation with lighter ONNX models and ad-
+ditional industrial task types, especially where smaller architectures may trade some
+accuracy for lower cycle time. This would further test the generic nature of the adapter
+while clarifying which workload classes are most practical for Bay Trail-class con-
+trollers.
+A second priority is stronger validation of output quality under deployment
+conditions. While this study relied on established pre-trained models, future work
+should incorporate task-appropriate accuracy metrics, such as detection mAP or OCR
+error rates, measured directly from the adapter outputs.
+Beyondthat,broadertestingacrossotherOMRONFH-familycontrollersorsim-
+ilar industrial embedded PCs would help determine how portable the present approach
+is. Finally, long-duration stability tests covering thermal behaviour, timing drift, and
+memory consistency would be valuable before live 24/7 production deployment.
+23
+
+=== PAGE 35 ===
+References
+[1] S. W. Roberts, ΓÇ£Control Chart Tests Based on Geometric Moving Averages,ΓÇ¥
+Technometrics, vol. 1, no. 3, pp. 239ΓÇô250, 1959.
+[2] ONNX Runtime Developers, ΓÇ£ONNX Runtime: Cross-platform, High Perfor-
+mance ML Inferencing and Training Accelerator,ΓÇ¥ Microsoft Corporation, 2018.
+[3] Z. Geet al., ΓÇ£YOLOX: Exceeding YOLO Series in 2021,ΓÇ¥ arXiv:2107.08430,
+2021.
+[4] Y.Duet al.,ΓÇ£PP-OCR:APracticalUltraLightweightOCRSystem,ΓÇ¥arXiv:2009.09941,
+2020.
+[5] Megvii-BaseDetection, ΓÇ£YOLOX GitHub repository,ΓÇ¥ 2021.
+[6] J. Liu, ΓÇ£OnnxOCR GitHub repository,ΓÇ¥ 2023.
+[7] OMRON Corporation, ΓÇ£FH-L551 Vision System.ΓÇ¥
+[8] Intel Corporation, ΓÇ£Intel Atom E3827 Product Specifications.ΓÇ¥
+[9] ONNX, ΓÇ£Open Neural Network Exchange.ΓÇ¥
+[10] M.Liaoet al.,ΓÇ£Real-TimeSceneTextDetectionwithDifferentiableBinarization,ΓÇ¥
+inProceedings of AAAI, 2020.
+[11] Harvard Business School Online, ΓÇ£What is the Triple Bottom Line?ΓÇ¥ 2022.
+[12] F. Zhang, C. Zhang, J. Guan, Q. Zhou, K. Chen, X. Zhang, B. He, J. Zhai, and
+X. Du, ΓÇ£Breaking the Edge: Enabling Efficient Neural Network Inference on
+Integrated Edge Devices,ΓÇ¥IEEE Transactions on Cloud Computing, vol. 13, no.
+2, pp. 694ΓÇô710, 2025, doi: 10.1109/TCC.2025.3559346.
+[13] L. Mao, ΓÇ£ONNX Runtime C++ Inference,ΓÇ¥ Lei MaoΓÇÖs Log Book, Dec. 2020,
+updated Apr. 2025.
+[14] M. G. Murshed, C. Murphy, R. Hou, N. Khan, N. Ananthanarayanan, and F.
+Hussain, ΓÇ£Machine Learning at the Network Edge: A Survey,ΓÇ¥ACM Computing
+Surveys, vol. 54, no. 8, Art. 170, 2021.
+24
+
+=== PAGE 36 ===
+Appendix A.
+Supplementary Notes on Code
+Evidence
+Representativecode excerptsareembeddedin themainbody ofthereportat thepoints
+where they are discussed. This document therefore omits full source listings in order
+to keep the submission focused on the engineering narrative, namely what the baseline
+implementation did, what changed in the optimised implementation, and why those
+changes are sufficient to explain the measured benchmark delta.
+25
+
+=== PAGE 37 ===
+Appendix B.
+Additional Netron Graph Crops
+The main chapters include only the most discussion-relevant Netron crops for each
+ONNX model. The remaining crops are collected here for completeness so that archi-
+tectural details not central to the main argument remain available without overloading
+the body of the report.
+26
+
+=== PAGE 38 ===
+FigureB.1: AdditionalYOLOX-SNetroncropshowingafeature-fusionregionretained
+in the appendix for completeness.
+27
+
+=== PAGE 39 ===
+FigureB.2: AdditionalPP-OCRdetection Netroncropshowinga feature-fusionregion
+retained in the appendix for completeness.
+28
+
+=== PAGE 40 ===
+Figure B.3: Additional PP-OCR recognition Netron crop showing the transition from
+image-stylefeaturestosequence-styleoperations,retainedintheappendixforcomplete-
+ness.29
+
+=== PAGE 41 ===
+Appendix C.
+GenAI Usage Checklist and Feedback
+C.1. GenAI Usage Checklist
+Use Task Part / chapter / section
+ΓûíGenerationofideasforresearch
+topicNot used
+ΓûíGeneration of topic outlines Not used
+ΓûíGeneration of code Not used
+ΓûíGeneration of checklists for
+technical analysisNot used
+ΓûáGeneration or refinement of
+writingProofreading and language refinement
+of report drafts
+ΓûíGeneration of fictitious scenar-
+iosNot used
+ΓûíSuggestion of datasets Not used
+ΓûáOther uses Formattingassistanceandpresentation
+refinement of the report
+C.2. GenAI Usage Feedback
+Generative AI was helpful for improving sentence flow, grammar, and document pre-
+sentation. However,its outputsrequiredcareful reviewbecausewording changescould
+unintentionally weaken or alter technical meaning. This reinforced that such tools are
+most useful as support utilities rather than as substitutes for engineering judgement.
+30

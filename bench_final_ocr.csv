@@ -1,0 +1,2 @@
+ts_us,image,run_idx,warm,threads,det_pre_ms,det_run_ms,det_decode_ms,rec_total_ms,num_boxes,total_ms,text_concat,cer,wer
+1035823898568,"sample1.jpg",0,0,1,18.1708,201.392,15.0852,1169.02,9,1403.88,"",-1,-1

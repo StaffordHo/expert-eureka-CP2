@@ -1,0 +1,13 @@
+scenario,image,n,mean_ms,p95_ms,max_ms
+yolox_old,sample1.jpg,5,817.769,856.005,856.005
+yolox_old,sample2.jpg,5,809.526,834.673,834.673
+yolox_old,sample3.jpg,5,781.630,813.051,813.051
+yolox_new,sample1.jpg,5,804.031,860.793,860.793
+yolox_new,sample2.jpg,5,793.268,829.293,829.293
+yolox_new,sample3.jpg,5,839.189,896.832,896.832
+ocr_old,sample1.jpg,5,1568.150,1807.440,1807.440
+ocr_old,sample2.jpg,5,980.444,1048.020,1048.020
+ocr_old,sample3.jpg,5,2244.566,2557.590,2557.590
+ocr_new,sample1.jpg,5,1592.578,1682.910,1682.910
+ocr_new,sample2.jpg,5,975.758,1136.040,1136.040
+ocr_new,sample3.jpg,5,2206.508,2489.810,2489.810

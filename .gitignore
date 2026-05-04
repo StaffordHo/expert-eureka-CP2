@@ -1,0 +1,61 @@
+# ===== Large Binaries =====
+*.dll
+*.exe
+*.obj
+*.zip
+*.pdb
+*.ilk
+
+# ===== Large datasets =====
+val2017.zip
+val2017/
+annotations/
+
+# ===== Dependencies (downloaded via setup_deps.ps1) =====
+deps/
+
+# ===== ONNX Models (too large for git) =====
+*.onnx
+
+# ===== IDE / OS =====
+.vs/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
+*.swp
+
+# ===== Document formats (keep source scripts, exclude generated) =====
+# Large presentation versions
+capstone_presentation_v[0-9]*.pptx
+RSE4018CapstoneProjectOralAssessment_2201218*.pptx
+RSE4018CapstoneOralPresentation.pptx
+capstone_presentation.pptx
+
+# Large report PDFs
+*.pdf
+
+# Word documents in root (keep Build_Progress_Documents and Capstone_Portfolio)
+Capstone updates.docx
+capstone notes.docx
+RSE4018*.docx
+RSE4018_Final_Report_2201218.docx
+
+# ===== Generated output images (keep sample inputs) =====
+vis_*.jpg
+det.onnxfull.png
+rec.onnxfull.png
+yolox_s.onnxfull.png
+
+# ===== VS Build Tools installer =====
+vs_buildtools.exe
+
+# ===== Large generated images =====
+ppocr_*.png
+yolox_entry_stem.png
+yolox_fusion.png
+yolox_output_heads.png
+
+# ===== Scratch / temp =====
+__pycache__/
+*.pyc

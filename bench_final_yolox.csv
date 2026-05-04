@@ -1,0 +1,2 @@
+ts_us,image,run_idx,warm,threads,det_pre_ms,det_run_ms,det_decode_ms,rec_total_ms,num_boxes,total_ms,text_concat,cer,wer
+1035827585439,"coco_037777.jpg",0,0,1,17.6415,651.506,0.2718,0,13,669.587,"",-1,-1

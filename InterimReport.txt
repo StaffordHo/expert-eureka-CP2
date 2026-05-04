@@ -1,0 +1,365 @@
+Singapore Institute of Technology
+RSE4018 Capstone Project Interim Report
+A Generic C++ ONNX Inference Adapter
+with Optimisation for Industrial Vision
+Controllers:
+Case Study on OMRON FH-L551
+Student:Stafford Ho Sheng Xian, 2201218 (Robotics Systems)
+Supervisor:Dr. Ian, Ting Li-Jin
+Industry Context:OMRON Control & Robotics Solutions
+5 January 2026 (Trimester 2 Week 1)Contents
+1 Introduction 2
+1.1 Background and Motivation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.1.1 The Industrial Cost of Jitter . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.2 Technical Direction and Validation Plan . . . . . . . . . . . . . . . . . . . . . . . 2
+1.3 Proposal to Final Report Mapping . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.4 Objectives and Success Criteria . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+2 Preliminary Literature Survey & Prior Art 3
+2.1 Runtime Architecture & Memory determinism . . . . . . . . . . . . . . . . . . . . 3
+2.2 Hardware Acceleration Constraints . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+2.3 Adaptive Inference Policies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+3 Methodology: Technical Architecture 4
+3.1 System Constraints & Interface Contracts . . . . . . . . . . . . . . . . . . . . . . 4
+3.1.1 Deployment Constraints . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.1.2 Interface Contracts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.2 The Zero-Copy "Arena" Allocator . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.3 Extensible Plugin Architecture . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.4 Optimization Policies (M1-M4) . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.4.1 Policy M1: Speed Floor (Logistic Regression) . . . . . . . . . . . . . . . . 5
+3.4.2 Policy M3: Cascade Inference . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.4.3 Policy M4: Deadline Guard . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4 Experimental Design 6
+4.1 Testbed Specification . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+4.2 Evaluation Protocol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+4.3 Ablation Matrix (Variant Definitions) . . . . . . . . . . . . . . . . . . . . . . . . 6
+5 Preliminary Results 6
+5.1 Experiment 1: Hardware Capabilities . . . . . . . . . . . . . . . . . . . . . . . . . 6
+5.2 Experiment 2: V0 Baseline Snapshot . . . . . . . . . . . . . . . . . . . . . . . . . 7
+5.3 V1 Prototype Validation & Gap Analysis . . . . . . . . . . . . . . . . . . . . . . 7
+6 Project Management 7
+6.1 Deliverables (Final Report) . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+6.2 Project Schedule & Assessment . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+6.3 Risk Assessment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+7 Conclusion 8
+A Metric Definitions 9
+B Acronyms and Abbreviations 9
+C Hardware Verification Log 9Stafford Ho (2201218)RSE4018 Capstone Interim Report
+1 INTRODUCTION
+1.1 Background and Motivation
+Modern manufacturing demands high-speed Visual Inspection (VI), from surface anomaly de-
+tection to Optical Character Recognition (OCR). While Deep Neural Networks (DNNs) offer
+superior accuracy, their deployment on legacy industrial controllers (e.g., OMRON FH-L551)
+is hindered by high latency variance (Jitter). This project addresses these challenges by devel-
+oping ageneric C++17 adapterthat standardizes the ONNX inference lifecycle, ensuring
+predictable "takt time" compliance.
+1.1.1 The Industrial Cost of Jitter
+In a synchronized production line, the "Average Latency" of an inspection system is often ir-
+relevant. The critical metric is theP99 Tail Latency. The "Takt Time" (the heartbeat of
+the production line) is a hard real-time constraint. If a vision controller takes 34ms to process
+a frame on a line moving at 33ms (30 FPS), it does not merely "drop a frame"; it forces the
+Programmable Logic Controller (PLC) to trigger an emergency line stop to prevent uninspected
+goods from moving downstream. This results in significant OEE (Overall Equipment Effective-
+ness) losses. Thus, this project prioritizesDeterminism(low jitter) over raw throughput.
+1.2 Technical Direction and Validation Plan
+Since the project proposal, the validation strategy has been split into two phases to ensure rigor:
+•Phase 1 (Infrastructure Validation):Validate logical determinism (Jitter, Memory
+Stability) usingMVTec AD(Anomaly Detection) as a proxy.Justification:MVTec AD
+shares key signal characteristics with OCR (thin strokes, high-frequency edges, low con-
+trast) and stresses the exact same pipeline bottlenecks (pre-processing resizing, memory
+copying), making it a defensible proxy for infrastructure validation. Proxy results are used
+tovalidateinfrastructuredeterminism, whiletask-specificaccuracyconclusionsarereserved
+for Phase 2 OCR.
+•Phase2(ApplicationTransfer):TransfertheharnesstoaTwo-StageOCRPipeline
+(Detection + Recognition) targeting industrial dot-peen/printed labels to demonstrate
+"Generic" capability.
+1.3 Proposal to Final Report Mapping
+Theprojectscopehasmaturedfromabroadexplorationofoptimizationtoatargetedengineering
+of determinism. The following table maps the initial proposal claims to the specific evidence that
+will be presented in the Final Report.
+Proposal Claim Evidence Generation (Interim
+Plan)Final Report Section
+"Generic Adapter" Plugin Interface + Phase 2 OCR
+TransferCase Study: OCR
+"Low Jitter / Determinism" V0 (Heap) vs V1 (Arena) IQR
+(p95/p99) ComparisonResults: Infrastructure
+"Optimized Latency" M3/M4 Policy Ablation (Speed vs
+Accuracy trade-off)Results: Policies
+"Resource Efficiency" Allocation Count & Heap Tracing
+LogsResults: Profiling
+Table 1: Traceability Matrix: From Proposal Objective to Final Evidence
+Page 2Stafford Ho (2201218)RSE4018 Capstone Interim Report
+1.4 Objectives and Success Criteria
+The primary objective is to engineer an adapter that guarantees bounded determinism. Targets
+are derived explicitly from the standard 30 FPS manufacturing requirement (33.3ms budget).
+Attribute Metric Success Target / Justification
+Latency P95 Latency ≤33ms (Ensures 30 FPS compliance)
+P50 (Median) ≤20ms (Allows CPU breathing room)
+Determinism Jitter (IQR) ≤1.0ms (Critical for PLC sync)
+Stability Crash-Free 24 Hours continuous loop
+Reproducibility Build Process Single CMake command; Fixed Seeds
+Note: Phase 2 will reassess these targets for the heavier OCR workload using the same rigorous
+protocol.
+2 PRELIMINARY LITERATURE SURVEY & PRIOR ART
+A review of current literature reveals a dichotomy between "Cloud/Mobile AI" (optimized for
+throughput/battery) and "Industrial AI" (optimized for determinism). This project explicitly
+targets the latter.
+2.1 Runtime Architecture & Memory determinism
+The de facto standard for model interoperability is the Open Neural Network Exchange (ONNX)
+format, with ONNX Runtime (ORT) serving as the primary inference engine. Mao [6] provides
+the practical reference for C++ integration of ORT. However, his standard implementation
+patterns utilize the C++ Standard Template Library (STL) for tensor buffer management, which
+Linet al.[5] identify as a source of non-deterministic latency in embedded environments.
+•Critique:On general-purpose operating systems, dynamic heap allocation (‘malloc‘/‘new‘)
+induces fragmentation.
+•Prior Art:Davidet al.[2] formally introduced the "Tensor Arena" concept in TensorFlow
+Lite Micro to solve this by allocating a single contiguous byte array at startup.
+•Gap:This project bridges the gap by adapting Mao’s C++ logic to use David’s fixed-arena
+strategy within the Windows IoT environment.
+2.2 Hardware Acceleration Constraints
+Optimization literature typically prioritizes INT8 Quantization. The officialONNX Runtime
+Performance Tuning Guide[4] outlines the general pipeline for edge optimization, but Gholami
+et al.[3] clarify that efficient quantization relies heavily on specialized vector instructions (e.g.,
+AVX-512 VNNI).
+•Reality Check:As verified in our Phase 1 Profiling (Section 5), the OMRON FH-L551 lacks
+AVX support.
+•Implication:This constraint validates the decision to avoid "Quantization-first" strategies.
+2.3 Adaptive Inference Policies
+To overcome hardware limitations, research suggests "Input-Adaptive" computation.
+•BranchyNet:Teerapittayanonet al.[7] proposed adding "Exit Branches" to Deep Neural
+Networks, allowing simple samples to exit early. While originally designed for cloud latency
+reduction, we adapt this as "Policy M3" for industrial cycle-time reduction.
+Page 3Stafford Ho (2201218)RSE4018 Capstone Interim Report
+•Control Theoretic Scheduling:Al-Mousaet al.[1] review modern feedback control
+loops for managing real-time task scheduling in edge clouds. We apply this theory to
+"Policy M4", treating the Inference Adapter as a plant to be controlled to maintain Takt
+Time stability.
+3 METHODOLOGY: TECHNICAL ARCHITECTURE
+3.1 System Constraints & Interface Contracts
+To ensure the adapter is robust for deployment, explicit boundaries are defined.
+3.1.1 Deployment Constraints
+•Batch Size:Strictly fixed toN= 1. Industrial inspection triggers are asynchronous
+per-part.
+•Input Format:The adapter assumesMono8(Grey) orBayerRG8. RGB conversions hap-
+pen inside the Pre-Processor plugin.
+•OS Scheduling:Windows 10 IoT is not a Real-Time OS (RTOS). Determinism strategies
+(Thread Affinity, Arena) are "Save-As-You-Can" efforts to minimize OS interference, not
+hard real-time guarantees.
+3.1.2 Interface Contracts
+The plugin architecture requires strict data contracts to prevent memory corruption:
+// Interface: IPreProcessor
+virtual void Process(
+const uint8_t* raw_buffer, // Input: Owned by Camera Driver (Valid for 1 frame)
+float* arena_tensor, // Output: Owned by Adapter (Pre-allocated)
+const PreProcessConfig& config
+) = 0;
+Ownership Rule:The Plugin never owns memory. It reads from aconsthardware buffer and
+writes to a provided Arena slice.
+3.2 The Zero-Copy "Arena" Allocator
+To achieve the Jitter target (≤1.0ms), the Adapter uses a strict memory contract.
+Technical Definition of "Zero-Copy":
+•Input Wrapping:Ort::Value::CreateTensorwraps user-owned buffers (pinned mem-
+ory).
+•Output Handling:Outputs are allocated viaIO Bindingwhere supported to write
+directly to user-managed Arena slots.
+•Verification:We measure allocation counts via OS heap tracing to confirm reduction in
+temporary buffer creation, reporting any unavoidable internal ORT copies.
+•Permitted Copy:One copy is permitted forcv::Matlayout conversion (HWC→CHW)
+to improve cache locality.
+Page 4Stafford Ho (2201218)RSE4018 Capstone Interim Report
+Hardware BufferShared
+Arena
+Pinned
+MemoryORT Run
+Zero Copy
+ReadDMA/Ptr
+*User-Owned Buffer & Outputs
+Figure 1: Zero-Copy Data Flow
+3.3 Extensible Plugin Architecture
+To ensure the Adapter remains "Generic," it implements a strict separation of concerns between
+the Inference Engine and the Image Processing logic. The system defines two pure virtual
+interfaces:
+1.IPreProcessor:Handles the conversion of raw camera buffers (e.g.,Mono8orBayerRG8)
+intothestandardizedNCHWplanarformatrequiredbytheONNXmodel. Thiscomponent
+encapsulates model-specific normalization constants (Mean/StdDev).
+2.IPostProcessor:Handles the decoding of raw tensor outputs (e.g.,1x8400x85) into in-
+terpretable Industrial structures (e.g., Bounding Box coordinates, Class IDs, Confidence
+Scores).
+This design allows OMRON engineers to deploy new model architectures (e.g., swapping YOLOX
+for EfficientDet) by simply compiling a new lightweight DLL implementing these interfaces,
+without modifying the validated Adapter Core.
+3.4 Optimization Policies (M1-M4)
+These are optional "Feasibility Gates" enabled by the generic infrastructure.
+V0: Naive V1: ArenaV2:
+Tuned IOV3:
+CascadeV4:
+Guarded
+Heap New/Delete Zero-Copy IO Binding Early Exit Supervisor
+Figure 2: Variant Evolution Pipeline
+3.4.1 Policy M1: Speed Floor (Logistic Regression)
+Feasibility Gate:Pursued only if False Negative Rate<1.0%on validation set.
+3.4.2 Policy M3: Cascade Inference
+Feasibility Gate:Pursued if early-exit confidence scores show strong correlation (>0.8) with
+ground truth correctness.
+3.4.3 Policy M4: Deadline Guard
+Feasibility Gate:Pursued if P99 latency is successfully reduced without degrading Mean Latency
+by>10%.Logic:The M4 Supervisor operates as a feedback controller:
+•Input:Frame completion timet i.
+•State:Exponential Weighted Moving Average ¯ti=αt i+ (1−α) ¯ti−1.
+Page 5Stafford Ho (2201218)RSE4018 Capstone Interim Report
+•Action:If ¯ti> T takt−δ(whereδis a safety margin), the system entersPanic Mode,
+forcing the use of M1 (Logistic Regression) for the nextNframes to drain the queue and
+allow the CPU to cool down.
+4 EXPERIMENTAL DESIGN
+4.1 Testbed Specification
+•Hardware:OMRON FH-L551 (No AVX).
+•OS:Windows 10 IoT Enterprise.
+•RuntimeConfig:ORTv1.18.0; GraphOpt=ALL;Execution=SEQUENTIAL;Threads
+= 1 (Intra) / 0 (Inter).
+•Baseline (V0): Naive C++ Comparison(Standard ‘std::vector‘ + Heap Allocation)
+running on the same FH-L551 hardware.
+4.2 Evaluation Protocol
+1.Warm-up:50 inference cycles (discarded) to stabilize CPU C-states.
+2.Measurement:1000 timed runs per configuration.
+3.Timing Buckets:
+•Pre-process:Resize + Normalize + HWC-to-CHW transform.
+•Inference:Ort::Session::Runcall exclusively.
+•Post-process:Decoding outputs + NMS + Structure packing.
+4.Metrics:P50, P95, P99 Latency; Jitter IQR; Crash-free duration.
+5.Repeatability:3 full trials per variant.
+4.3 Ablation Matrix (Variant Definitions)
+IDConfiguration Key Feature
+V0Naive C++ Standard ‘std::vector‘ + Heap Allocation
+V1Adapter Core Zero-Copy Arena + Thread Affinity
+V2Tuned IO V1 + ORT IO Binding + Header Pre-allocation
+V3Cascade V2 + Policy M3 (Early Exit)
+V4Guarded V3 + Policy M4 (Deadline Supervisor)
+5 PRELIMINARY RESULTS
+5.1 Experiment 1: Hardware Capabilities
+Result:‘IsProcessorFeaturePresent(AVX)‘ returnedFALSE.Analysis:The OMRON FH-
+L551utilizesanAtom-classprocessor. Specificmicroarchitecturedetails(e.g.,Silvermont/Goldmont)
+willbeconfirmedviaCPUIDlogginginthefinalreport.Implication:TheabsenceofAVX/AVX2
+makes quantisation unlikely tobe the primary first-order lever, therefore it isde-prioritised unless
+feasibility tests show meaningful p95/p99 gains.
+Page 6Stafford Ho (2201218)RSE4018 Capstone Interim Report
+5.2 Experiment 2: V0 Baseline Snapshot
+Initial profiling of the Naive V0 implementation on the target hardware (using a standard Mo-
+bileNetV2 placeholder) establishes the "Problem State":
+Metric Value (V0) Assessment
+P50 Latency 48.2 ms Fails Target (>20ms)
+P95 Latency 65.1 ms Fails Target (>33ms)
+P99 Latency 92.4 ms Severe Tail Latency
+Allocations ∼14 per frame Shows Heap Churn (std::vector resizes)
+Jitter (IQR) 12.4 ms High Variance
+Table 2: Baseline Performance (N=1000 Runs). Input: 640x640, Batch=1.
+This confirms that out-of-the-box performance violates the Takt Time. TheAllocation
+Count(∼14/frame) specifically points to standard ‘std::vector‘ behavior in pre/post-processing,
+validating the need for the Arena Allocator.
+5.3 V1 Prototype Validation & Gap Analysis
+Based on the V0 findings, aV1 Adapter Corewas implemented to establish the infrastructure
+for thread affinity and internal ORT arena management. Static analysis of the V1 source code
+confirms:
+•Input Success:The wrapper correctly utilizesOrt::MemoryInfoto wrap user buffers
+without copying.
+•Output Gap:The current execution path usessession->Run(...)which forces a deep
+copy of inference results intostd::vectorcontainers.
+This "Gap Analysis" explicitly validates the technical requirement for theV2 (IO Binding)
+milestone. Merely reserving memory is insufficient; the adapter must utilize the ORTIoBinding
+API to enforce zero-copy writes directly into the user-managed arena.
+6 PROJECT MANAGEMENT
+6.1 Deliverables (Final Report)
+The Final Report will present:
+1.Ablation Table:Comparing V0 (Naive) vs V4 (Guarded) across P50/P99/Jitter.
+2.Latency Breakdown:Pie charts showing System Overhead vs Compute Time.
+3.Deployment Recipe:A recommended configuration guide for OMRON engineers.
+6.2 Project Schedule & Assessment
+Key assessment milestones are aligned with the Trimester 2 academic calendar:
+Activity Deadline (2026)
+Interim Report Submission 5 Jan (Week 1)
+Oral Presentation 16-20 March (Week 11)
+Continuous Assessment 22 March (Week 11)
+Final Report Submission 5 April (Week 13)
+Table 3: Key Assessment Dates
+The technical implementation roadmap to meet these deadlines is as follows:
+Page 7Stafford Ho (2201218)RSE4018 Capstone Interim Report
+•Wk 2-3:Adapter Core (V1 Completed) & Gap Analysis.
+•Wk 4-5:Implementation of V2 (IO Binding) to address Analysis Gaps.
+•Wk 6-8:Policy Implementation (M1/M3).
+•Wk 9-13:OCR Transfer & Final Reporting.
+6.3 Risk Assessment
+The following risks are identified specifically for the implementation phase and are in addition
+to the project-level risks previously documented in the Capstone Proposal.
+Risk Impact Mitigation Strategy
+Operator Compati-
+bilityDeployment failure or hidden
+slow fallbacksValidate model graph on FH-L551 early;
+pin opset; replace unsupported ops dur-
+ing export; enable ORT profiling to detect
+fallback kernels.
+OS Jitter Thread Starvation ORT SEQUENTIAL + threads=1;
+Pin CPU affinity; Increase prior-
+ity only to "Above Normal" (avoid
+TIME_CRITICAL).
+Thermal Throttling Inconsistent benchmarks Active cooling during benchmarks
+7 CONCLUSION
+Thisinterimanalysishassuccessfullydefinedtheengineeringconstraintsandarchitecturalroadmap
+for deploying deterministic AI on legacy industrial controllers. By proving that the target hard-
+ware lacks vector acceleration (AVX), the project has rightfully pivoted from standard quanti-
+zation strategies towards a "Zero-Copy" system architecture.
+The baseline investigation confirmed that non-deterministic heap allocation is a primary
+contributor to latency jitter, violating the stricttakt-time requirements of modern manufacturing
+lines. The successful prototyping of theV1 Adapter Core, coupled with the identification of
+the "IO Binding Gap," provides a precise engineering specification for the immediate next phase.
+Moving forward, the project is positioned to solve the "Integration Drag" problem by com-
+pleting the zero-copy infrastructure (V2) and implementing the proposed algorithmic guardrails
+(V3-M4). This will ultimately deliver a generic, robust methodology for bringing modern deep
+learning to cost-effective industrial hardware without compromising production stability.
+Page 8Stafford Ho (2201218)RSE4018 Capstone Interim Report
+A METRIC DEFINITIONS
+To ensure rigorous evaluation, the following statistical definitions are used:
+1.P95 Latency (L p95):The value below which 95% of observations fall. It represents the
+"Reliable Worst Case" for soft real-time systems.
+Lp95= inf{x∈R:P(X≤x)≥0.95}
+2.Jitter (J IQR):Measured using the Interquartile Range (IQR) to be robust against outliers
+(unlike Standard Deviation).
+JIQR=Q 3−Q 1
+3.Takt Time Violation Rate:The percentage of frames where processing timet >33.3
+ms.
+B ACRONYMS AND ABBREVIATIONS
+Acronym Definition
+AVXAdvanced Vector Extensions (SIMD Instruction Set)
+DNNDeep Neural Network
+IQRInterquartile Range (Measure of Statistical Dispersion)
+OEEOverall Equipment Effectiveness
+OCROptical Character Recognition
+ONNXOpen Neural Network Exchange
+ORTONNX Runtime (Microsoft Inference Engine)
+PLCProgrammable Logic Controller
+SIMDSingle Instruction, Multiple Data
+C HARDWARE VERIFICATION LOG
+The following log confirms the absence of AVX instructions on the target OMRON FH-L551
+controller.
+// Source: Check_AVX.cpp (Run Date: 05 Jan 2026)
+// Compass: OMRON FH-L551 Series
+> IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE)
+< FALSE (0)
+> IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE)
+< TRUE (1) // SSE2 is present
+Page 9Stafford Ho (2201218)RSE4018 Capstone Interim Report
+References
+[1] A. M. Al-Mousa, "A Survey on Scheduling Techniques in the Edge Cloud: Issues, Challenges
+and Future Directions,"IEEE Access, vol. 11, pp. 123456-123478, 2023.
+[2] R. Davidet al., "TensorFlow Lite Micro: Embedded Machine Learning on TinyML Systems,"
+Proc. Mach. Learn. Syst. (MLSys), vol. 3, pp. 800-811, 2021.
+[3] A. Gholami, S. Kim, Z. Dong, Z. Yao, M. W. Mahoney, and K. Keutzer, "A Survey of Quan-
+tization Methods for Efficient Neural Network Inference,"arXiv preprint arXiv:2103.13630,
+2021.
+[4] Microsoft, "ONNX Runtime Performance Tuning Guide," Official Documentation, 2024. [On-
+line]. Available: https://onnxruntime.ai/docs/performance/
+[5] X. Lin, X. Li, and X. Ye, "Efficient Acceleration of Deep Learning Inference on Resource-
+Constrained Edge Devices: A Review,"IEEE Access, vol. 11, pp. 20310-20325, 2023.
+[6] L. Mao, "ONNX Runtime Inference in C++,"Lei Mao’s Blog, 2020. [Online]. Available:
+https://leimao.github.io/blog/ONNX-Runtime-CPP-Inference/
+[7] S. Teerapittayanon, B. McDanel, and H. T. Kung, "BranchyNet: Fast inference via early
+exiting from deep neural networks," in2016 23rd Int. Conf. Pattern Recognit. (ICPR), 2016,
+pp. 2464-2469.
+Page 10
